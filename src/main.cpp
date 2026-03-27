@@ -44,17 +44,18 @@ struct AudioEvent {
 QueueHandle_t videoQueue;
 QueueHandle_t audioQueue;
 
-SemaphoreHandle_t sdMutex;              // 保护 SD 卡文件读写的互斥锁
-SemaphoreHandle_t videoReaderStartSem;  // 通知视频 Reader 开始读取新文件
-SemaphoreHandle_t audioReaderStartSem;  // 通知音频 Reader 开始读取新文件
+SemaphoreHandle_t sdMutex;  // 保护 SD 卡文件读写的互斥锁
 
 // =======================
 // === 全局状态与控制 ===
 // =======================
 EventGroupHandle_t syncEventGroup;
-#define EVT_PLAY_START (1 << 0)     // 开始播放标志
-#define EVT_VIDEO_DONE (1 << 1)     // 视频结束标志
-#define EVT_AUDIO_DONE (1 << 2)     // 音频结束标志
+#define EVT_VIDEO_DONE (1 << 0)     // 视频结束标志
+#define EVT_AUDIO_DONE (1 << 1)     // 音频结束标志
+#define EVT_VIDEO_READ (1 << 2)     // 通知视频 Reader 开始读取
+#define EVT_AUDIO_READ (1 << 3)     // 通知音频 Reader 开始读取
+#define EVT_VIDEO_PLAY (1 << 4)     // 开始播放标志
+#define EVT_AUDIO_PLAY (1 << 5)     // 开始播放标志
 volatile uint32_t startTimeMs = 0;  // 本次播放的绝对基准时间
 
 String currentVideoPath;
@@ -113,8 +114,6 @@ void setup() {
 
     syncEventGroup = xEventGroupCreate();
     sdMutex = xSemaphoreCreateMutex();
-    videoReaderStartSem = xSemaphoreCreateBinary();
-    audioReaderStartSem = xSemaphoreCreateBinary();
 
     // 4. 创建任务 (严格绑定核心)
     // Core 0 负责阻塞式的 SD 卡 IO 读取
@@ -142,24 +141,23 @@ void loop() {
     u8g2.sendBuffer();
 
     // 2. 初始化播放状态并清空队列残留
-    xEventGroupClearBits(syncEventGroup, EVT_PLAY_START | EVT_VIDEO_DONE | EVT_AUDIO_DONE);
+    xEventGroupClearBits(syncEventGroup, EVT_VIDEO_DONE | EVT_AUDIO_DONE | EVT_VIDEO_READ | EVT_AUDIO_READ | EVT_VIDEO_PLAY | EVT_AUDIO_PLAY);
     xQueueReset(videoQueue);
     xQueueReset(audioQueue);
     noTone(BUZZER_PIN);
 
-    // 3. 给信号量，唤醒 Core 0 的两个读取任务开始干活
-    xSemaphoreGive(videoReaderStartSem);
-    xSemaphoreGive(audioReaderStartSem);
+    // 3. 设置事件位，唤醒 Core 0 的两个读取任务开始干活
+    xEventGroupSetBits(syncEventGroup, EVT_VIDEO_READ | EVT_AUDIO_READ);
 
     // 4. 缓冲期 (Buffering)
     // 等待 1.5 秒让 Reader 任务充分把 FreeRTOS 队列填满，防止起步卡顿
     Serial.println("Buffering...");
     delay(1500);
 
-    // 5. 记录全局起跑时间，释放 Player 任务起跑锁
+    // 5. 记录全局起跑时间，设置Player 任务起跑事件位
     Serial.println("Play!");
     startTimeMs = millis();
-    xEventGroupSetBits(syncEventGroup, EVT_PLAY_START);
+    xEventGroupSetBits(syncEventGroup, EVT_VIDEO_PLAY | EVT_AUDIO_PLAY);
 
     // 6. 阻塞主循环，等待音视频双端都设置 DONE 标志
     // 参数：句柄, 等待的位, 等待后是否自动清除位(pdTRUE), 是否等待所有位满足(pdTRUE), 超时时间
@@ -167,7 +165,6 @@ void loop() {
 
     // 7. 曲目结束处理
     Serial.println("Track finished!");
-    xEventGroupClearBits(syncEventGroup, EVT_PLAY_START);
     noTone(BUZZER_PIN);
 
     // 列表索引 +1，实现循环播放
@@ -183,7 +180,7 @@ void loop() {
 void VideoReaderTask(void* pvParameters) {
     while (true) {
         // 等待主循环发出读取指令
-        xSemaphoreTake(videoReaderStartSem, portMAX_DELAY);
+        xEventGroupWaitBits(syncEventGroup, EVT_VIDEO_READ, pdTRUE, pdTRUE, portMAX_DELAY);
 
         xSemaphoreTake(sdMutex, portMAX_DELAY);
         File file = SD.open(currentVideoPath.c_str(), FILE_READ);
@@ -191,7 +188,10 @@ void VideoReaderTask(void* pvParameters) {
 
         if (!file) {
             Serial.println("Failed to open video file");
-            xEventGroupSetBits(syncEventGroup, EVT_VIDEO_DONE);  // 触发空跑机制
+            // 发送 EOF 特殊帧
+            VideoFrame eofFrame;
+            eofFrame.frame_index = 0xFFFFFFFF;
+            xQueueSend(videoQueue, &eofFrame, portMAX_DELAY);
             continue;
         }
 
@@ -251,7 +251,8 @@ void AudioReaderTask(void* pvParameters) {
     };
 
     while (true) {
-        xSemaphoreTake(audioReaderStartSem, portMAX_DELAY);
+        // 等待主循环发出读取指令
+        xEventGroupWaitBits(syncEventGroup, EVT_AUDIO_READ, pdTRUE, pdTRUE, portMAX_DELAY);
 
         xSemaphoreTake(sdMutex, portMAX_DELAY);
         File file = SD.open(currentAudioPath.c_str(), FILE_READ);
@@ -259,7 +260,10 @@ void AudioReaderTask(void* pvParameters) {
 
         if (!file) {
             Serial.println("Failed to open audio file");
-            xEventGroupSetBits(syncEventGroup, EVT_AUDIO_DONE); // 触发空跑机制
+            // 发送 EOF 特殊事件
+            AudioEvent eofEv;
+            eofEv.timestamp_ms = 0xFFFFFFFF;
+            xQueueSend(audioQueue, &eofEv, portMAX_DELAY);
             continue;
         }
 
@@ -321,17 +325,16 @@ void AudioReaderTask(void* pvParameters) {
 // =======================================================
 void VideoPlayerTask(void* pvParameters) {
     while (true) {
+        // 等待主循环发出播放指令
+        xEventGroupWaitBits(syncEventGroup, EVT_VIDEO_PLAY, pdTRUE, pdTRUE, portMAX_DELAY);
+
         VideoFrame vf;
-        // 一直死等，直到拿到帧
-        if (xQueueReceive(videoQueue, &vf, portMAX_DELAY)) {
+        while (xQueueReceive(videoQueue, &vf, portMAX_DELAY)) {
             // 处理 EOF 标志
             if (vf.frame_index == 0xFFFFFFFF) {
-                xEventGroupSetBits(syncEventGroup, EVT_VIDEO_DONE); // 设置结束标志
-                continue;
+                xEventGroupSetBits(syncEventGroup, EVT_VIDEO_DONE);  // 设置结束标志
+                break;
             }
-
-            // 起跑线等待：阻塞等待 START 位被设置 (pdFALSE 不清除该位，让其他轮次循环和别的任务也能读到)
-            xEventGroupWaitBits(syncEventGroup, EVT_PLAY_START, pdFALSE, pdTRUE, portMAX_DELAY);
 
             // 时间轴同步计算
             uint32_t expectedTime = (uint32_t)(vf.frame_index * (1000.0f / vf.fps));
@@ -362,16 +365,16 @@ void VideoPlayerTask(void* pvParameters) {
 // =======================================================
 void AudioPlayerTask(void* pvParameters) {
     while (true) {
+        // 等待主循环发出播放指令
+        xEventGroupWaitBits(syncEventGroup, EVT_AUDIO_PLAY, pdTRUE, pdTRUE, portMAX_DELAY);
+
         AudioEvent ev;
-        if (xQueueReceive(audioQueue, &ev, portMAX_DELAY)) {
+        while (xQueueReceive(audioQueue, &ev, portMAX_DELAY)) {
             // 处理 EOF
             if (ev.timestamp_ms == 0xFFFFFFFF) {
-                xEventGroupSetBits(syncEventGroup, EVT_AUDIO_DONE); // 设置结束标志
-                continue;
+                xEventGroupSetBits(syncEventGroup, EVT_AUDIO_DONE);  // 设置结束标志
+                break;
             }
-
-            // 起跑线等待
-            xEventGroupWaitBits(syncEventGroup, EVT_PLAY_START, pdFALSE, pdTRUE, portMAX_DELAY);
 
             // 时间轴同步
             uint32_t currentTime = millis() - startTimeMs;
