@@ -285,28 +285,32 @@ void AudioReaderTask(void* pvParameters) {
                 file.read((uint8_t*)&nextRaw, 8);
                 xSemaphoreGive(sdMutex);
 
-                AudioEvent ev;
-                ev.timestamp_ms = currentRaw.timeMs;
-                ev.frequency_hz = currentRaw.freq;
-                // 核心逻辑: 90/10 原则预先计算好
-                ev.duration_ms = (uint32_t)((nextRaw.timeMs - currentRaw.timeMs) * 0.9f);
+                if (currentRaw.freq != 0) {
+                    AudioEvent ev;
+                    ev.timestamp_ms = currentRaw.timeMs;
+                    ev.frequency_hz = currentRaw.freq;
+                    // 核心逻辑: 按90/10 原则预先计算持续时长
+                    ev.duration_ms = (uint32_t)((nextRaw.timeMs - currentRaw.timeMs) * 0.9f);
 
-                // 极短音符兜底防止消音失败
-                if (ev.duration_ms == 0 && ev.frequency_hz > 0)
-                    ev.duration_ms = 1;
+                    // 极短音符兜底防止消音失败
+                    if (ev.duration_ms == 0)
+                        ev.duration_ms = 1;
 
-                xQueueSend(audioQueue, &ev, portMAX_DELAY);
+                    xQueueSend(audioQueue, &ev, portMAX_DELAY);
+                }
 
                 // 窗口向前滑动
                 currentRaw = nextRaw;
             }
 
             // 处理最后一个事件
-            AudioEvent lastEv;
-            lastEv.timestamp_ms = currentRaw.timeMs;
-            lastEv.frequency_hz = currentRaw.freq;
-            lastEv.duration_ms = 50;  // 最后一个音符给 50ms 固定长度
-            xQueueSend(audioQueue, &lastEv, portMAX_DELAY);
+            if (currentRaw.freq != 0) {
+                AudioEvent lastEv;
+                lastEv.timestamp_ms = currentRaw.timeMs;
+                lastEv.frequency_hz = currentRaw.freq;
+                lastEv.duration_ms = 50;  // 最后一个音符给 50ms 固定长度
+                xQueueSend(audioQueue, &lastEv, portMAX_DELAY);
+            }
         }
 
         xSemaphoreTake(sdMutex, portMAX_DELAY);
@@ -383,12 +387,10 @@ void AudioPlayerTask(void* pvParameters) {
                 vTaskDelay((ev.timestamp_ms - currentTime) / portTICK_PERIOD_MS);
             }
 
-            // 频率大于0才发声
-            if (ev.frequency_hz > 0) {
-                // 这里的 tone 是非阻塞的，它会向 ESP32 的底层队列发送控制消息后立即返回，
-                // 并依靠硬件/底层软件定时器在 duration_ms 后自动消音。
-                tone(BUZZER_PIN, ev.frequency_hz, ev.duration_ms);
-            }
+            // 这里的 tone 是非阻塞的，
+            // 它会向 ESP32 的底层队列发送控制消息后立即返回，
+            // 并依靠硬件/底层软件定时器在 duration_ms 后自动消音
+            tone(BUZZER_PIN, ev.frequency_hz, ev.duration_ms);
         }
     }
 }
