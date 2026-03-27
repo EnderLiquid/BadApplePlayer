@@ -52,16 +52,16 @@ SemaphoreHandle_t sdMutex;  // 保护 SD 卡文件读写的互斥锁
 EventGroupHandle_t syncEventGroup;
 #define EVT_VIDEO_DONE (1 << 0)     // 视频结束标志
 #define EVT_AUDIO_DONE (1 << 1)     // 音频结束标志
-#define EVT_VIDEO_READ (1 << 2)     // 通知视频 Reader 开始读取
-#define EVT_AUDIO_READ (1 << 3)     // 通知音频 Reader 开始读取
-#define EVT_VIDEO_PLAY (1 << 4)     // 开始播放标志
-#define EVT_AUDIO_PLAY (1 << 5)     // 开始播放标志
+#define EVT_VIDEO_READ (1 << 2)     // 视频读取标志
+#define EVT_AUDIO_READ (1 << 3)     // 音频读取标志
+#define EVT_VIDEO_PLAY (1 << 4)     // 视频播放标志
+#define EVT_AUDIO_PLAY (1 << 5)     // 音频播放标志
 volatile uint32_t startTimeMs = 0;  // 本次播放的绝对基准时间
 
 String currentVideoPath;
 String currentAudioPath;
 
-// 循环播放列表模拟 (增加曲目只需在这里添加 base_name)
+// 循环播放列表模拟 (增加曲目只需在这里添加 Base Name)
 const char* playlist[] = {"bad_apple"};
 const int playlistSize = sizeof(playlist) / sizeof(playlist[0]);
 int currentTrackIndex = 0;
@@ -146,7 +146,7 @@ void loop() {
     xQueueReset(audioQueue);
     noTone(BUZZER_PIN);
 
-    // 3. 设置事件位，唤醒 Core 0 的两个读取任务开始干活
+    // 3. 设置事件位，唤醒 Core 0 的两个读取任务
     xEventGroupSetBits(syncEventGroup, EVT_VIDEO_READ | EVT_AUDIO_READ);
 
     // 4. 缓冲期 (Buffering)
@@ -154,7 +154,7 @@ void loop() {
     Serial.println("Buffering...");
     delay(1500);
 
-    // 5. 记录全局起跑时间，设置Player 任务起跑事件位
+    // 5. 记录全局起跑时间，设置事件位，唤醒 Core 1 的两个播放任务
     Serial.println("Play!");
     startTimeMs = millis();
     xEventGroupSetBits(syncEventGroup, EVT_VIDEO_PLAY | EVT_AUDIO_PLAY);
