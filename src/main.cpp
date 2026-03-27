@@ -8,6 +8,8 @@
 #include <freertos/semphr.h>
 #include <freertos/task.h>
 
+#include "SafeBuzzer.h"
+
 // =======================
 // === 硬件与引脚配置 ===
 // =======================
@@ -79,10 +81,11 @@ void AudioPlayerTask(void* pvParameters);
 // =======================
 void setup() {
     Serial.begin(115200);
-    pinMode(BUZZER_PIN, OUTPUT);
-    noTone(BUZZER_PIN);
 
-    // 1. OLED 初始化
+    // 1. 蜂鸣器初始化
+    initSafeBuzzer(BUZZER_PIN);
+
+    // 2. OLED 初始化
     u8g2.begin();
     Wire.setClock(400000);  // 开启 I2C 狂暴模式 (400kHz)
     u8g2.clearBuffer();
@@ -90,10 +93,10 @@ void setup() {
     u8g2.drawStr(10, 20, "Init SD Card...");
     u8g2.sendBuffer();
 
-    // 2. SD 卡初始化重试机制
+    // 3. SD 卡初始化
     if (!SD.begin(SD_CS_PIN)) {
         delay(100);
-        while (!SD.begin(SD_CS_PIN)) {
+        while (!SD.begin(SD_CS_PIN)) {  // 自动重试
             u8g2.clearBuffer();
             u8g2.drawStr(10, 20, "Failed To Load");
             u8g2.drawStr(10, 40, "SD Card. Retrying...");
@@ -107,7 +110,7 @@ void setup() {
     u8g2.sendBuffer();
     delay(500);
 
-    // 3. FreeRTOS 资源分配
+    // 4. FreeRTOS 资源分配
     // 队列深度：视频 10 帧 (约 10KB)，音频 100 事件 (约 1.2KB)，完全在 ESP32 内存承受范围内
     videoQueue = xQueueCreate(10, sizeof(VideoFrame));
     audioQueue = xQueueCreate(100, sizeof(AudioEvent));
@@ -115,7 +118,7 @@ void setup() {
     syncEventGroup = xEventGroupCreate();
     sdMutex = xSemaphoreCreateMutex();
 
-    // 4. 创建任务 (严格绑定核心)
+    // 5. 创建任务 (严格绑定核心)
     // Core 0 负责阻塞式的 SD 卡 IO 读取
     xTaskCreatePinnedToCore(VideoReaderTask, "VideoReader", 4096, NULL, 1, NULL, 0);
     xTaskCreatePinnedToCore(AudioReaderTask, "AudioReader", 4096, NULL, 1, NULL, 0);
@@ -144,7 +147,7 @@ void loop() {
     xEventGroupClearBits(syncEventGroup, EVT_VIDEO_DONE | EVT_AUDIO_DONE | EVT_VIDEO_READ | EVT_AUDIO_READ | EVT_VIDEO_PLAY | EVT_AUDIO_PLAY);
     xQueueReset(videoQueue);
     xQueueReset(audioQueue);
-    noTone(BUZZER_PIN);
+    safeNoTone(BUZZER_PIN);
 
     // 3. 设置事件位，唤醒 Core 0 的两个读取任务
     xEventGroupSetBits(syncEventGroup, EVT_VIDEO_READ | EVT_AUDIO_READ);
@@ -165,7 +168,7 @@ void loop() {
 
     // 7. 曲目结束处理
     Serial.println("Track finished!");
-    noTone(BUZZER_PIN);
+    safeNoTone(BUZZER_PIN);
 
     // 列表索引 +1，实现循环播放
     currentTrackIndex = (currentTrackIndex + 1) % playlistSize;
@@ -387,10 +390,7 @@ void AudioPlayerTask(void* pvParameters) {
                 vTaskDelay((ev.timestamp_ms - currentTime) / portTICK_PERIOD_MS);
             }
 
-            // 这里的 tone 是非阻塞的，
-            // 它会向 ESP32 的底层队列发送控制消息后立即返回，
-            // 并依靠硬件/底层软件定时器在 duration_ms 后自动消音
-            tone(BUZZER_PIN, ev.frequency_hz, ev.duration_ms);
+            safeTone(BUZZER_PIN, ev.frequency_hz, ev.duration_ms);
         }
     }
 }
