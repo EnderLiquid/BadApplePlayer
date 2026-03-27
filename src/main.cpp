@@ -107,8 +107,7 @@ void setup() {
     delay(500);
 
     // 3. FreeRTOS 资源分配
-    // 队列深度：视频 10 帧 (约 10KB)，音频 100 事件 (约 1.2KB)，完全在 ESP32
-    // 内存承受范围内
+    // 队列深度：视频 10 帧 (约 10KB)，音频 100 事件 (约 1.2KB)，完全在 ESP32 内存承受范围内
     videoQueue = xQueueCreate(10, sizeof(VideoFrame));
     audioQueue = xQueueCreate(100, sizeof(AudioEvent));
 
@@ -119,16 +118,12 @@ void setup() {
 
     // 4. 创建任务 (严格绑定核心)
     // Core 0 负责阻塞式的 SD 卡 IO 读取
-    xTaskCreatePinnedToCore(VideoReaderTask, "VideoReader", 4096, NULL, 1, NULL,
-                            0);
-    xTaskCreatePinnedToCore(AudioReaderTask, "AudioReader", 4096, NULL, 1, NULL,
-                            0);
+    xTaskCreatePinnedToCore(VideoReaderTask, "VideoReader", 4096, NULL, 1, NULL, 0);
+    xTaskCreatePinnedToCore(AudioReaderTask, "AudioReader", 4096, NULL, 1, NULL, 0);
 
     // Core 1 负责精准定时与硬件渲染操作
-    xTaskCreatePinnedToCore(VideoPlayerTask, "VideoPlayer", 8192, NULL, 2, NULL,
-                            1);
-    xTaskCreatePinnedToCore(AudioPlayerTask, "AudioPlayer", 4096, NULL, 2, NULL,
-                            1);
+    xTaskCreatePinnedToCore(VideoPlayerTask, "VideoPlayer", 8192, NULL, 2, NULL, 1);
+    xTaskCreatePinnedToCore(AudioPlayerTask, "AudioPlayer", 4096, NULL, 2, NULL, 1);
 }
 
 // =======================
@@ -147,8 +142,7 @@ void loop() {
     u8g2.sendBuffer();
 
     // 2. 初始化播放状态并清空队列残留
-    xEventGroupClearBits(syncEventGroup,
-                         EVT_PLAY_START | EVT_VIDEO_DONE | EVT_AUDIO_DONE);
+    xEventGroupClearBits(syncEventGroup, EVT_PLAY_START | EVT_VIDEO_DONE | EVT_AUDIO_DONE);
     xQueueReset(videoQueue);
     xQueueReset(audioQueue);
     noTone(BUZZER_PIN);
@@ -168,10 +162,8 @@ void loop() {
     xEventGroupSetBits(syncEventGroup, EVT_PLAY_START);
 
     // 6. 阻塞主循环，等待音视频双端都设置 DONE 标志
-    // 参数：句柄, 等待的位, 等待后是否自动清除位(pdTRUE),
-    // 是否等待所有位满足(pdTRUE), 超时时间
-    xEventGroupWaitBits(syncEventGroup, EVT_VIDEO_DONE | EVT_AUDIO_DONE, pdTRUE,
-                        pdTRUE, portMAX_DELAY);
+    // 参数：句柄, 等待的位, 等待后是否自动清除位(pdTRUE), 是否等待所有位满足(pdTRUE), 超时时间
+    xEventGroupWaitBits(syncEventGroup, EVT_VIDEO_DONE | EVT_AUDIO_DONE, pdTRUE, pdTRUE, portMAX_DELAY);
 
     // 7. 曲目结束处理
     Serial.println("Track finished!");
@@ -293,8 +285,7 @@ void AudioReaderTask(void* pvParameters) {
                 ev.timestamp_ms = currentRaw.timeMs;
                 ev.frequency_hz = currentRaw.freq;
                 // 核心逻辑: 90/10 原则预先计算好
-                ev.duration_ms =
-                    (uint32_t)((nextRaw.timeMs - currentRaw.timeMs) * 0.9f);
+                ev.duration_ms = (uint32_t)((nextRaw.timeMs - currentRaw.timeMs) * 0.9f);
 
                 // 极短音符兜底防止消音失败
                 if (ev.duration_ms == 0 && ev.frequency_hz > 0)
@@ -343,17 +334,14 @@ void VideoPlayerTask(void* pvParameters) {
             xEventGroupWaitBits(syncEventGroup, EVT_PLAY_START, pdFALSE, pdTRUE, portMAX_DELAY);
 
             // 时间轴同步计算
-            uint32_t expectedTime =
-                (uint32_t)(vf.frame_index * (1000.0f / vf.fps));
+            uint32_t expectedTime = (uint32_t)(vf.frame_index * (1000.0f / vf.fps));
             uint32_t currentTime = millis() - startTimeMs;
 
             if (currentTime < expectedTime) {
-                // 提前了：精确休眠等待 (FreeRTOS 会在这期间让出 Core 1
-                // 给其他任务)
+                // 提前了：精确休眠等待 (FreeRTOS 会在这期间让出 Core 1 给其他任务)
                 vTaskDelay((expectedTime - currentTime) / portTICK_PERIOD_MS);
             } else if (currentTime > expectedTime + 40) {
-                // 严重滞后 (超过40ms)：触发丢帧保护，直接 continue
-                // 跳过渲染，去拉取下一帧
+                // 严重滞后 (超过40ms)：触发丢帧保护，直接 continue 跳过渲染，去拉取下一帧
                 continue;
             }
 
@@ -389,14 +377,12 @@ void AudioPlayerTask(void* pvParameters) {
             uint32_t currentTime = millis() - startTimeMs;
             if (currentTime < ev.timestamp_ms) {
                 // 等待直到事件触发时刻
-                vTaskDelay((ev.timestamp_ms - currentTime) /
-                           portTICK_PERIOD_MS);
+                vTaskDelay((ev.timestamp_ms - currentTime) / portTICK_PERIOD_MS);
             }
 
             // 频率大于0才发声
             if (ev.frequency_hz > 0) {
-                // 这里的 tone 是非阻塞的，它会向 ESP32
-                // 的底层队列发送控制消息后立即返回，
+                // 这里的 tone 是非阻塞的，它会向 ESP32 的底层队列发送控制消息后立即返回，
                 // 并依靠硬件/底层软件定时器在 duration_ms 后自动消音。
                 tone(BUZZER_PIN, ev.frequency_hz, ev.duration_ms);
             }
