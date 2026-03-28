@@ -67,10 +67,10 @@ volatile uint32_t startTimeMs = 0;  // 本次播放的绝对基准时间
 String currentVideoPath;
 String currentAudioPath;
 
-// 循环播放列表模拟 (增加曲目只需在这里添加 Base Name)
-const char* playlist[] = {"bad_apple"};
-const int playlistSize = sizeof(playlist) / sizeof(playlist[0]);
-int currentTrackIndex = 0;
+// 循环播放列表
+String playlist[255];
+uint8_t playlistSize = 0;
+uint8_t currentTrackIndex = 0;
 
 // =======================
 // === 任务声明 ===
@@ -120,7 +120,48 @@ void setup() {
     Serial.println("SD Inited!");
     delay(500);
 
-    // 4. FreeRTOS 资源分配
+    // 4.读取播放列表
+    File file = SD.open("/playlist.txt", FILE_READ);
+    display.clearDisplay();
+    display.setCursor(10, 20);
+    display.print("Read Playlist...");
+    display.display();
+    Serial.println("Read Playlist...");
+    if (!file) {
+        display.clearDisplay();
+        display.setCursor(10, 20);
+        display.println("Failed To Open");
+        display.println("/playlist.txt");
+        display.display();
+        Serial.println("Failed To Open /playlist.txt! Please Check and Restart.");
+        while (true) {
+            delay(114514);
+        }
+    }
+    while (file.available() && playlistSize < 255) {
+        String line = file.readStringUntil('\n');
+        line.trim();  // 剔除首尾空格和Windows的换行符 \r
+        if (line.length() > 0) {
+            // String 类深拷贝
+            playlist[playlistSize] = line;
+            playlistSize ++;
+        }
+    }
+    file.close();
+    if (playlistSize == 0) {
+        display.clearDisplay();
+        display.setCursor(10, 20);
+        display.println("/playlist.txt");
+        display.println("Is Blank");
+        display.display();
+        Serial.println("/playlist.txt is Blank! Please Check and Restart.");
+        while (true) {
+            delay(114514);
+        }
+    }
+    Serial.println("Playlist Set!");
+
+    // 5. FreeRTOS 资源分配
     // 队列深度：视频 10 帧 (约 10KB)，音频 100 事件 (约 1.2KB)，完全在 ESP32 内存承受范围内
     videoQueue = xQueueCreate(10, sizeof(VideoFrame));
     audioQueue = xQueueCreate(100, sizeof(AudioEvent));
@@ -128,7 +169,7 @@ void setup() {
     syncEventGroup = xEventGroupCreate();
     sdMutex = xSemaphoreCreateMutex();
 
-    // 5. 创建任务 (严格绑定核心)
+    // 6. 创建任务 (严格绑定核心)
     // Core 0 负责阻塞式的 SD 卡 IO 读取
     xTaskCreatePinnedToCore(VideoReaderTask, "VideoReader", 4096, NULL, 1, NULL, 0);
     xTaskCreatePinnedToCore(AudioReaderTask, "AudioReader", 4096, NULL, 1, NULL, 0);
