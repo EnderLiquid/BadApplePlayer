@@ -1,8 +1,8 @@
+#include <Adafruit_GFX.h>
+#include <Adafruit_SSD1306.h>
 #include <Arduino.h>
 #include <SD.h>
 #include <SPI.h>
-#include <U8g2lib.h>
-#include <Wire.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/queue.h>
 #include <freertos/semphr.h>
@@ -15,9 +15,13 @@
 // =======================
 #define BUZZER_PIN 27
 #define SD_CS_PIN 4
-
-// 初始化 OLED 屏幕对象 (I2C 协议, SSD1306 128x64)
-U8G2_SSD1306_128X64_NONAME_F_HW_I2C u8g2(U8G2_R0, /* reset=*/U8X8_PIN_NONE);
+#define OLED_CLK 14
+#define OLED_MOSI 13
+#define OLED_CS 15
+#define OLED_DC 26
+#define OLED_RESET 33
+SPIClass* hspi = new SPIClass(HSPI);
+Adafruit_SSD1306 display(128, 64, hspi, OLED_DC, OLED_RESET, OLED_CS);
 
 // =======================
 // === 数据结构与缓存 ===
@@ -86,28 +90,34 @@ void setup() {
     initSafeBuzzer(BUZZER_PIN);
 
     // 2. OLED 初始化
-    u8g2.begin();
-    Wire.setClock(400000);  // 开启 I2C 狂暴模式 (400kHz)
-    u8g2.clearBuffer();
-    u8g2.setFont(u8g2_font_ncenB08_tr);
-    u8g2.drawStr(10, 20, "Init SD Card...");
-    u8g2.sendBuffer();
+    hspi->begin(OLED_CLK, -1, OLED_MOSI, OLED_CS);
+    display.begin(SSD1306_SWITCHCAPVCC);
+    display.setTextColor(SSD1306_WHITE);  // 设置颜色
+    display.setTextSize(1);               // 1号字体(8像素高)
+    display.clearDisplay();
+    display.setCursor(10, 20);
+    display.print("Init SD Card...");
+    display.display();
 
     // 3. SD 卡初始化
     if (!SD.begin(SD_CS_PIN)) {
         delay(100);
         while (!SD.begin(SD_CS_PIN)) {  // 自动重试
-            u8g2.clearBuffer();
-            u8g2.drawStr(10, 20, "Failed To Load");
-            u8g2.drawStr(10, 40, "SD Card. Retrying...");
-            u8g2.sendBuffer();
+            display.clearDisplay();
+            display.setCursor(10, 20);
+            display.println("Failed To Init");
+            display.println("SD Card.");
+            display.print("Retrying...");
+            display.display();
             Serial.println("SD Begin Failed, retrying...");
             delay(1000);
         }
     }
-    u8g2.clearBuffer();
-    u8g2.drawStr(10, 20, "SD Loaded!");
-    u8g2.sendBuffer();
+    display.clearDisplay();
+    display.setCursor(10, 20);
+    display.print("SD Inited!");
+    display.display();
+    Serial.println("SD Inited!");
     delay(500);
 
     // 4. FreeRTOS 资源分配
@@ -138,10 +148,12 @@ void loop() {
     currentVideoPath = "/" + baseName + "_video.bin";
     currentAudioPath = "/" + baseName + "_melody.bin";
 
+    display.clearDisplay();
+    display.setCursor(10, 20);
+    display.println("Loading:");
+    display.print(baseName);
+    display.display();
     Serial.println("Loading Track: " + baseName);
-    u8g2.clearBuffer();
-    u8g2.drawStr(10, 30, ("Loading " + baseName + "...").c_str());
-    u8g2.sendBuffer();
 
     // 2. 初始化播放状态并清空队列残留
     xEventGroupClearBits(syncEventGroup, EVT_VIDEO_DONE | EVT_AUDIO_DONE | EVT_VIDEO_READ | EVT_AUDIO_READ | EVT_VIDEO_PLAY | EVT_AUDIO_PLAY);
@@ -360,9 +372,10 @@ void VideoPlayerTask(void* pvParameters) {
             int x_offset = (128 - vf.width) / 2;
             int y_offset = (64 - vf.height) / 2;
 
-            u8g2.clearBuffer();
-            u8g2.drawXBM(x_offset, y_offset, vf.width, vf.height, vf.data);
-            u8g2.sendBuffer();
+            display.clearDisplay();
+            // 参数顺序：x, y, 数据, 宽, 高, 颜色(必须带颜色)
+            display.drawXBitmap(x_offset, y_offset, vf.data, vf.width, vf.height, SSD1306_WHITE);
+            display.display();
         }
     }
 }
