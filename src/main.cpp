@@ -105,11 +105,11 @@ void setup() {
         while (!SD.begin(SD_CS_PIN)) {  // 自动重试
             display.clearDisplay();
             display.setCursor(10, 20);
-            display.println("Failed To Init");
+            display.println("Failed to Init");
             display.println("SD Card.");
             display.print("Retrying...");
             display.display();
-            Serial.println("SD Begin Failed, retrying...");
+            Serial.println("SD Begin Failed, Retrying...");
             delay(1000);
         }
     }
@@ -130,10 +130,10 @@ void setup() {
     if (!file) {
         display.clearDisplay();
         display.setCursor(10, 20);
-        display.println("Failed To Open");
+        display.println("Failed to Open");
         display.println("/playlist.txt");
         display.display();
-        Serial.println("Failed To Open /playlist.txt! Please Check and Restart.");
+        Serial.println("Failed to Open /playlist.txt! Please Check and Restart.");
         while (true) {
             delay(114514);
         }
@@ -142,8 +142,7 @@ void setup() {
         String line = file.readStringUntil('\n');
         line.trim();  // 剔除首尾空格和Windows的换行符 \r
         if (line.length() > 0) {
-            // String 类深拷贝
-            playlist[playlistSize] = line;
+            playlist[playlistSize] = line; // String 类深拷贝
             playlistSize ++;
         }
     }
@@ -152,7 +151,7 @@ void setup() {
         display.clearDisplay();
         display.setCursor(10, 20);
         display.println("/playlist.txt");
-        display.println("Is Blank");
+        display.print("is Blank");
         display.display();
         Serial.println("/playlist.txt is Blank! Please Check and Restart.");
         while (true) {
@@ -162,7 +161,7 @@ void setup() {
     Serial.println("Playlist Set!");
 
     // 5. FreeRTOS 资源分配
-    // 队列深度：视频 10 帧 (约 10KB)，音频 100 事件 (约 1.2KB)，完全在 ESP32 内存承受范围内
+    // 队列深度：视频 10 帧 (约 10KB)，音频 100 事件 (约 1.2KB)，在 ESP32 内存承受范围内
     videoQueue = xQueueCreate(10, sizeof(VideoFrame));
     audioQueue = xQueueCreate(100, sizeof(AudioEvent));
 
@@ -220,7 +219,7 @@ void loop() {
     xEventGroupWaitBits(syncEventGroup, EVT_VIDEO_DONE | EVT_AUDIO_DONE, pdTRUE, pdTRUE, portMAX_DELAY);
 
     // 7. 曲目结束处理
-    Serial.println("Track finished!");
+    Serial.println("Track Finished!");
     safeNoTone(BUZZER_PIN);
 
     // 列表索引 +1，实现循环播放
@@ -243,7 +242,7 @@ void VideoReaderTask(void* pvParameters) {
         xSemaphoreGive(sdMutex);
 
         if (!file) {
-            Serial.println("Failed to open video file");
+            Serial.println("Failed to Open Video File");
             // 发送 EOF 特殊帧
             VideoFrame eofFrame;
             eofFrame.frame_index = 0xFFFFFFFF;
@@ -315,7 +314,7 @@ void AudioReaderTask(void* pvParameters) {
         xSemaphoreGive(sdMutex);
 
         if (!file) {
-            Serial.println("Failed to open audio file");
+            Serial.println("Failed to Open Audio File");
             // 发送 EOF 特殊事件
             AudioEvent eofEv;
             eofEv.timestamp_ms = 0xFFFFFFFF;
