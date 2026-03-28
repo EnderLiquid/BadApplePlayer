@@ -106,7 +106,7 @@ void setup() {
             display.clearDisplay();
             display.setCursor(10, 20);
             display.println("Failed to Init");
-            display.println("SD Card.");
+            display.println("SD Card,");
             display.print("Retrying...");
             display.display();
             Serial.println("SD Begin Failed, Retrying...");
@@ -120,7 +120,7 @@ void setup() {
     Serial.println("SD Inited!");
     delay(500);
 
-    // 4.读取播放列表
+    // 4. 读取播放列表
     File file = SD.open("/playlist.txt", FILE_READ);
     display.clearDisplay();
     display.setCursor(10, 20);
@@ -131,7 +131,7 @@ void setup() {
         display.clearDisplay();
         display.setCursor(10, 20);
         display.println("Failed to Open");
-        display.println("/playlist.txt");
+        display.print("/playlist.txt");
         display.display();
         Serial.println("Failed to Open /playlist.txt! Please Check and Restart.");
         while (true) {
@@ -141,7 +141,7 @@ void setup() {
     while (file.available() && playlistSize < 255) {
         String line = file.readStringUntil('\n');
         line.trim();  // 剔除首尾空格和Windows的换行符 \r
-        if (line.length() > 0) {
+        if (line.length() > 0 && line.length() < 100) {
             playlist[playlistSize] = line; // String 类深拷贝
             playlistSize ++;
         }
@@ -151,16 +151,20 @@ void setup() {
         display.clearDisplay();
         display.setCursor(10, 20);
         display.println("/playlist.txt");
-        display.print("is Blank");
+        display.print("is Invalid");
         display.display();
-        Serial.println("/playlist.txt is Blank! Please Check and Restart.");
+        Serial.println("There is No Valid Media Name in /playlist.txt! Please Check and Restart.");
         while (true) {
             delay(114514);
         }
     }
     Serial.println("Playlist Set!");
 
-    // 5. FreeRTOS 资源分配
+    // 5. 预分配字符串空间，避免产生内存碎片
+    currentVideoPath.reserve(128);
+    currentAudioPath.reserve(128);
+
+    // 6. FreeRTOS 资源分配
     // 队列深度：视频 10 帧 (约 10KB)，音频 100 事件 (约 1.2KB)，在 ESP32 内存承受范围内
     videoQueue = xQueueCreate(10, sizeof(VideoFrame));
     audioQueue = xQueueCreate(100, sizeof(AudioEvent));
@@ -168,7 +172,7 @@ void setup() {
     syncEventGroup = xEventGroupCreate();
     sdMutex = xSemaphoreCreateMutex();
 
-    // 6. 创建任务 (严格绑定核心)
+    // 7. 创建任务 (严格绑定核心)
     // Core 0 负责阻塞式的 SD 卡 IO 读取
     xTaskCreatePinnedToCore(VideoReaderTask, "VideoReader", 4096, NULL, 1, NULL, 0);
     xTaskCreatePinnedToCore(AudioReaderTask, "AudioReader", 4096, NULL, 1, NULL, 0);
@@ -185,8 +189,12 @@ void setup() {
 void loop() {
     // 1. 拼接当前需要播放的文件路径
     String baseName = playlist[currentTrackIndex];
-    currentVideoPath = "/" + baseName + "_video.bin";
-    currentAudioPath = "/" + baseName + "_melody.bin";
+    currentVideoPath = "/";
+    currentVideoPath += baseName;
+    currentVideoPath += "_video.bin";
+    currentAudioPath = "/";
+    currentAudioPath += baseName;
+    currentAudioPath += "_melody.bin";
 
     display.clearDisplay();
     display.setCursor(10, 20);
