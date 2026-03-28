@@ -30,7 +30,7 @@ Adafruit_SSD1306 display(128, 64, hspi, OLED_DC, OLED_RESET, OLED_CS);
 
 // 视频帧传输体
 struct VideoFrame {
-    uint32_t frame_index;  // 帧号 (0xFFFFFFFF 表示 EOF)
+    uint32_t frameIndex;  // 帧号 (0xFFFFFFFF 表示 EOF)
     uint32_t width;
     uint32_t height;
     float fps;
@@ -39,9 +39,9 @@ struct VideoFrame {
 
 // 音频事件传输体
 struct AudioEvent {
-    uint32_t timestamp_ms;  // 绝对时间戳 (0xFFFFFFFF 表示 EOF)
-    uint32_t frequency_hz;  // 频率
-    uint32_t duration_ms;   // 持续时间 (由滑动窗口预先计算)
+    uint32_t timeMs;  // 绝对时间戳 (0xFFFFFFFF 表示 EOF)
+    uint32_t frequency;  // 频率
+    uint32_t durationMs;   // 持续时间 (由滑动窗口预先计算)
 };
 
 // =======================
@@ -75,10 +75,10 @@ uint8_t currentTrackIndex = 0;
 // =======================
 // === 任务声明 ===
 // =======================
-void VideoReaderTask(void* pvParameters);
-void AudioReaderTask(void* pvParameters);
-void VideoPlayerTask(void* pvParameters);
-void AudioPlayerTask(void* pvParameters);
+void VideoReaderTask(void* parameters);
+void AudioReaderTask(void* parameters);
+void VideoPlayerTask(void* parameters);
+void AudioPlayerTask(void* parameters);
 
 // =======================
 // === 初始化 Setup ===
@@ -232,7 +232,7 @@ void loop() {
 // =======================================================
 // === Core 0: Video Reader Task (视频文件读取生产者) ===
 // =======================================================
-void VideoReaderTask(void* pvParameters) {
+void VideoReaderTask(void* parameters) {
     while (true) {
         // 等待主循环发出读取指令
         xEventGroupWaitBits(syncEventGroup, EVT_VIDEO_READ, pdTRUE, pdTRUE, portMAX_DELAY);
@@ -245,7 +245,7 @@ void VideoReaderTask(void* pvParameters) {
             Serial.println("Failed to Open Video File");
             // 发送 EOF 特殊帧
             VideoFrame eofFrame;
-            eofFrame.frame_index = 0xFFFFFFFF;
+            eofFrame.frameIndex = 0xFFFFFFFF;
             xQueueSend(videoQueue, &eofFrame, portMAX_DELAY);
             continue;
         }
@@ -267,21 +267,21 @@ void VideoReaderTask(void* pvParameters) {
 
         // 循环读取每一帧
         for (uint32_t i = 0; i < totalFrames; i++) {
-            VideoFrame vf;
-            vf.frame_index = i;
-            vf.width = width;
-            vf.height = height;
-            vf.fps = fps;
+            VideoFrame videoFrame;
+            videoFrame.frameIndex = i;
+            videoFrame.width = width;
+            videoFrame.height = height;
+            videoFrame.fps = fps;
 
             xSemaphoreTake(sdMutex, portMAX_DELAY);
-            size_t bytesRead = file.read(vf.data, frameSize);
+            size_t bytesRead = file.read(videoFrame.data, frameSize);
             xSemaphoreGive(sdMutex);
 
             if (bytesRead < frameSize)
                 break;  // 文件提前意外结束
 
             // 阻塞推入队列 (如果队列满，任务会在此挂起，起到背压限流的作用)
-            xQueueSend(videoQueue, &vf, portMAX_DELAY);
+            xQueueSend(videoQueue, &videoFrame, portMAX_DELAY);
         }
 
         xSemaphoreTake(sdMutex, portMAX_DELAY);
@@ -290,7 +290,7 @@ void VideoReaderTask(void* pvParameters) {
 
         // 发送 EOF 特殊帧
         VideoFrame eofFrame;
-        eofFrame.frame_index = 0xFFFFFFFF;
+        eofFrame.frameIndex = 0xFFFFFFFF;
         xQueueSend(videoQueue, &eofFrame, portMAX_DELAY);
     }
 }
@@ -298,11 +298,11 @@ void VideoReaderTask(void* pvParameters) {
 // =======================================================
 // === Core 0: Audio Reader Task (音频文件读取生产者) ===
 // =======================================================
-void AudioReaderTask(void* pvParameters) {
+void AudioReaderTask(void* parameters) {
     // 临时结构用于从文件提取数据
     struct RawEvent {
         uint32_t timeMs;
-        uint32_t freq;
+        uint32_t frequency;
     };
 
     while (true) {
@@ -316,9 +316,9 @@ void AudioReaderTask(void* pvParameters) {
         if (!file) {
             Serial.println("Failed to Open Audio File");
             // 发送 EOF 特殊事件
-            AudioEvent eofEv;
-            eofEv.timestamp_ms = 0xFFFFFFFF;
-            xQueueSend(audioQueue, &eofEv, portMAX_DELAY);
+            AudioEvent eofEvent;
+            eofEvent.timeMs = 0xFFFFFFFF;
+            xQueueSend(audioQueue, &eofEvent, portMAX_DELAY);
             continue;
         }
 
@@ -340,18 +340,18 @@ void AudioReaderTask(void* pvParameters) {
                 file.read((uint8_t*)&nextRaw, 8);
                 xSemaphoreGive(sdMutex);
 
-                if (currentRaw.freq != 0) {
-                    AudioEvent ev;
-                    ev.timestamp_ms = currentRaw.timeMs;
-                    ev.frequency_hz = currentRaw.freq;
+                if (currentRaw.frequency != 0) {
+                    AudioEvent audioEvent;
+                    audioEvent.timeMs = currentRaw.timeMs;
+                    audioEvent.frequency = currentRaw.frequency;
                     // 核心逻辑: 按90/10 原则预先计算持续时长
-                    ev.duration_ms = (uint32_t)((nextRaw.timeMs - currentRaw.timeMs) * 0.9f);
+                    audioEvent.durationMs = (uint32_t)((nextRaw.timeMs - currentRaw.timeMs) * 0.9f);
 
                     // 极短音符兜底防止消音失败
-                    if (ev.duration_ms == 0)
-                        ev.duration_ms = 1;
+                    if (audioEvent.durationMs == 0)
+                        audioEvent.durationMs = 1;
 
-                    xQueueSend(audioQueue, &ev, portMAX_DELAY);
+                    xQueueSend(audioQueue, &audioEvent, portMAX_DELAY);
                 }
 
                 // 窗口向前滑动
@@ -359,12 +359,12 @@ void AudioReaderTask(void* pvParameters) {
             }
 
             // 处理最后一个事件
-            if (currentRaw.freq != 0) {
-                AudioEvent lastEv;
-                lastEv.timestamp_ms = currentRaw.timeMs;
-                lastEv.frequency_hz = currentRaw.freq;
-                lastEv.duration_ms = 50;  // 最后一个音符给 50ms 固定长度
-                xQueueSend(audioQueue, &lastEv, portMAX_DELAY);
+            if (currentRaw.frequency != 0) {
+                AudioEvent lastEvent;
+                lastEvent.timeMs = currentRaw.timeMs;
+                lastEvent.frequency = currentRaw.frequency;
+                lastEvent.durationMs = 50;  // 最后一个音符给 50ms 固定长度
+                xQueueSend(audioQueue, &lastEvent, portMAX_DELAY);
             }
         }
 
@@ -373,30 +373,30 @@ void AudioReaderTask(void* pvParameters) {
         xSemaphoreGive(sdMutex);
 
         // 发送 EOF 特殊事件
-        AudioEvent eofEv;
-        eofEv.timestamp_ms = 0xFFFFFFFF;
-        xQueueSend(audioQueue, &eofEv, portMAX_DELAY);
+        AudioEvent eofEvent;
+        eofEvent.timeMs = 0xFFFFFFFF;
+        xQueueSend(audioQueue, &eofEvent, portMAX_DELAY);
     }
 }
 
 // =======================================================
 // === Core 1: Video Player Task (视频同步播放消费者) ===
 // =======================================================
-void VideoPlayerTask(void* pvParameters) {
+void VideoPlayerTask(void* parameters) {
     while (true) {
         // 等待主循环发出播放指令
         xEventGroupWaitBits(syncEventGroup, EVT_VIDEO_PLAY, pdTRUE, pdTRUE, portMAX_DELAY);
 
-        VideoFrame vf;
-        while (xQueueReceive(videoQueue, &vf, portMAX_DELAY)) {
+        VideoFrame videoFrame;
+        while (xQueueReceive(videoQueue, &videoFrame, portMAX_DELAY)) {
             // 处理 EOF 标志
-            if (vf.frame_index == 0xFFFFFFFF) {
+            if (videoFrame.frameIndex == 0xFFFFFFFF) {
                 xEventGroupSetBits(syncEventGroup, EVT_VIDEO_DONE);  // 设置结束标志
                 break;
             }
 
             // 时间轴同步计算
-            uint32_t expectedTime = (uint32_t)(vf.frame_index * (1000.0f / vf.fps));
+            uint32_t expectedTime = (uint32_t)(videoFrame.frameIndex * (1000.0f / videoFrame.fps));
             uint32_t currentTime = millis() - startTimeMs;
 
             if (currentTime < expectedTime) {
@@ -409,12 +409,12 @@ void VideoPlayerTask(void* pvParameters) {
 
             // 画布渲染逻辑 (使用 XBM 对齐方式)
             // 动态计算偏移量，实现画面完美居中
-            int x_offset = (128 - vf.width) / 2;
-            int y_offset = (64 - vf.height) / 2;
+            int xOffset = (128 - videoFrame.width) / 2;
+            int yOffset = (64 - videoFrame.height) / 2;
 
             display.clearDisplay();
             // 参数顺序：x, y, 数据, 宽, 高, 颜色(必须带颜色)
-            display.drawXBitmap(x_offset, y_offset, vf.data, vf.width, vf.height, SSD1306_WHITE);
+            display.drawXBitmap(xOffset, yOffset, videoFrame.data, videoFrame.width, videoFrame.height, SSD1306_WHITE);
             display.display();
         }
     }
@@ -423,27 +423,27 @@ void VideoPlayerTask(void* pvParameters) {
 // =======================================================
 // === Core 1: Audio Player Task (音频同步播放消费者) ===
 // =======================================================
-void AudioPlayerTask(void* pvParameters) {
+void AudioPlayerTask(void* parameters) {
     while (true) {
         // 等待主循环发出播放指令
         xEventGroupWaitBits(syncEventGroup, EVT_AUDIO_PLAY, pdTRUE, pdTRUE, portMAX_DELAY);
 
-        AudioEvent ev;
-        while (xQueueReceive(audioQueue, &ev, portMAX_DELAY)) {
+        AudioEvent audioEvent;
+        while (xQueueReceive(audioQueue, &audioEvent, portMAX_DELAY)) {
             // 处理 EOF
-            if (ev.timestamp_ms == 0xFFFFFFFF) {
+            if (audioEvent.timeMs == 0xFFFFFFFF) {
                 xEventGroupSetBits(syncEventGroup, EVT_AUDIO_DONE);  // 设置结束标志
                 break;
             }
 
             // 时间轴同步
             uint32_t currentTime = millis() - startTimeMs;
-            if (currentTime < ev.timestamp_ms) {
+            if (currentTime < audioEvent.timeMs) {
                 // 等待直到事件触发时刻
-                vTaskDelay((ev.timestamp_ms - currentTime) / portTICK_PERIOD_MS);
+                vTaskDelay((audioEvent.timeMs - currentTime) / portTICK_PERIOD_MS);
             }
 
-            safeTone(BUZZER_PIN, ev.frequency_hz, ev.duration_ms);
+            safeTone(BUZZER_PIN, audioEvent.frequency, audioEvent.durationMs);
         }
     }
 }
