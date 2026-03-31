@@ -2,17 +2,40 @@
 #define SAFE_BUZZER_H
 
 #include <Arduino.h>
+#include <freertos/FreeRTOS.h>
+#include <freertos/queue.h>
+#include <freertos/task.h>
 
-// 初始化蜂鸣器引脚与触发类型（请在主程序的 setup 中调用）
-// 参数：引脚号，是否为低电平触发（默认 true 为低电平触发模块）
-void initSafeBuzzer(uint8_t pin, bool isActiveLow = true);
+enum class BuzzerTrigger {
+    Low,   // 低电平触发（默认）
+    High   // 高电平触发
+};
 
-// 安全发声函数（即时生效，打断排队，防发热）
-// 参数：引脚号，频率(Hz)，持续时间(毫秒，默认为0表示一直响)
-void safeTone(uint8_t pin, unsigned int frequency, unsigned long duration = 0);
+class SafeBuzzer {
+public:
+    SafeBuzzer(uint8_t pin, BuzzerTrigger trigger = BuzzerTrigger::Low);
+    ~SafeBuzzer();
+    
+    void begin();
+    void tone(unsigned int frequency, unsigned long duration = 0);
+    void noTone();
 
-// 安全静音函数（即时生效，防发热）
-// 参数：引脚号
-void safeNoTone(uint8_t pin);
+private:
+    enum class Cmd { Play, Stop };
+    
+    struct Msg {
+        Cmd cmd;
+        unsigned int frequency;
+        unsigned long duration;
+    };
+    
+    uint8_t pin;
+    uint8_t safeState;
+    QueueHandle_t queue;
+    TaskHandle_t task;
+    
+    static void taskWrapper(void* param);
+    void taskLoop();
+};
 
 #endif

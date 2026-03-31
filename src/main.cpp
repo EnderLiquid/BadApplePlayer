@@ -22,6 +22,7 @@
 #define OLED_RESET 33
 SPIClass* hspi = new SPIClass(HSPI);
 Adafruit_SSD1306 display(128, 64, hspi, OLED_DC, OLED_RESET, OLED_CS);
+SafeBuzzer buzzer(BUZZER_PIN);
 
 // =======================
 // === 数据结构与缓存 ===
@@ -87,7 +88,7 @@ void setup() {
     Serial.begin(115200);
 
     // 1. 蜂鸣器初始化
-    initSafeBuzzer(BUZZER_PIN);
+    buzzer.begin();
 
     // 2. OLED 初始化
     hspi->begin(OLED_CLK, -1, OLED_MOSI, OLED_CS);
@@ -207,7 +208,7 @@ void loop() {
     xEventGroupClearBits(syncEventGroup, EVT_VIDEO_DONE | EVT_AUDIO_DONE | EVT_VIDEO_READ | EVT_AUDIO_READ | EVT_VIDEO_PLAY | EVT_AUDIO_PLAY);
     xQueueReset(videoQueue);
     xQueueReset(audioQueue);
-    safeNoTone(BUZZER_PIN);
+    buzzer.noTone();
 
     // 3. 设置事件位，唤醒 Core 0 的两个读取任务
     xEventGroupSetBits(syncEventGroup, EVT_VIDEO_READ | EVT_AUDIO_READ);
@@ -228,7 +229,7 @@ void loop() {
 
     // 7. 曲目结束处理
     Serial.println("Track Finished!");
-    safeNoTone(BUZZER_PIN);
+    buzzer.noTone();
 
     // 列表索引 +1，实现循环播放
     currentTrackIndex = (currentTrackIndex + 1) % playlistSize;
@@ -451,7 +452,7 @@ void AudioPlayerTask(void* parameters) {
                 vTaskDelay((audioEvent.timeMs - currentTime) / portTICK_PERIOD_MS);
             }
 
-            safeTone(BUZZER_PIN, audioEvent.frequency, audioEvent.durationMs);
+            buzzer.tone(audioEvent.frequency, audioEvent.durationMs);
         }
     }
 }
