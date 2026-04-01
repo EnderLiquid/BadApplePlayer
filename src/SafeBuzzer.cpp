@@ -2,7 +2,7 @@
 
 SafeBuzzer::SafeBuzzer(uint8_t pin, BuzzerTrigger trigger)
     : pin(pin), queue(nullptr), task(nullptr) {
-    safeState = (trigger == BuzzerTrigger::Low) ? HIGH : LOW;
+    safeState = (trigger == BuzzerTrigger::LOW_LEVEL) ? HIGH : LOW;
 }
 
 SafeBuzzer::~SafeBuzzer() {

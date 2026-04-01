@@ -7,13 +7,13 @@
 #include <freertos/task.h>
 
 enum class BuzzerTrigger {
-    Low,   // 低电平触发（默认）
-    High   // 高电平触发
+    LOW_LEVEL,   // 低电平触发（默认）
+    HIGH_LEVEL   // 高电平触发
 };
 
 class SafeBuzzer {
 public:
-    SafeBuzzer(uint8_t pin, BuzzerTrigger trigger = BuzzerTrigger::Low);
+    SafeBuzzer(uint8_t pin, BuzzerTrigger trigger = BuzzerTrigger::LOW_LEVEL);
     ~SafeBuzzer();
     
     void begin();
