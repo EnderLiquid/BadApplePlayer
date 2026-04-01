@@ -1,11 +1,10 @@
-#include "SafeBuzzer.h"
+#include "NonBlockingBuzzer.h"
 
-SafeBuzzer::SafeBuzzer(uint8_t pin, BuzzerTrigger trigger)
+NonBlockingBuzzer::NonBlockingBuzzer(uint8_t pin)
     : pin(pin), queue(nullptr), task(nullptr) {
-    safeState = (trigger == BuzzerTrigger::LOW_LEVEL) ? HIGH : LOW;
 }
 
-SafeBuzzer::~SafeBuzzer() {
+NonBlockingBuzzer::~NonBlockingBuzzer() {
     if (task != nullptr) {
         vTaskDelete(task);
     }
@@ -14,31 +13,30 @@ SafeBuzzer::~SafeBuzzer() {
     }
 }
 
-void SafeBuzzer::begin() {
+void NonBlockingBuzzer::begin() {
     pinMode(pin, OUTPUT);
-    digitalWrite(pin, safeState);
     
     queue = xQueueCreate(2, sizeof(Msg));
     xTaskCreate(taskWrapper, "BuzzerCtrl", 2048, this, 2, &task);
 }
 
-void SafeBuzzer::tone(unsigned int frequency, unsigned long duration) {
+void NonBlockingBuzzer::tone(unsigned int frequency, unsigned long duration) {
     Msg msg = {Cmd::Play, frequency, duration};
     xQueueReset(queue);
     xQueueSend(queue, &msg, 0);
 }
 
-void SafeBuzzer::noTone() {
+void NonBlockingBuzzer::noTone() {
     Msg msg = {Cmd::Stop, 0, 0};
     xQueueReset(queue);
     xQueueSend(queue, &msg, 0);
 }
 
-void SafeBuzzer::taskWrapper(void* param) {
-    static_cast<SafeBuzzer*>(param)->taskLoop();
+void NonBlockingBuzzer::taskWrapper(void* param) {
+    static_cast<NonBlockingBuzzer*>(param)->taskLoop();
 }
 
-void SafeBuzzer::taskLoop() {
+void NonBlockingBuzzer::taskLoop() {
     Msg msg;
     
     while (true) {
@@ -50,8 +48,6 @@ void SafeBuzzer::taskLoop() {
                 
                 if (msg.cmd == Cmd::Stop) {
                     ::noTone(pin);
-                    pinMode(pin, OUTPUT);
-                    digitalWrite(pin, safeState);
                 } else if (msg.cmd == Cmd::Play) {
                     ::tone(pin, msg.frequency);
                     
@@ -60,8 +56,6 @@ void SafeBuzzer::taskLoop() {
                             processNewMsg = true;
                         } else {
                             ::noTone(pin);
-                            pinMode(pin, OUTPUT);
-                            digitalWrite(pin, safeState);
                         }
                     }
                 }

@@ -1,20 +1,15 @@
-#ifndef SAFE_BUZZER_H
-#define SAFE_BUZZER_H
+#ifndef NON_BLOCKING_BUZZER_H
+#define NON_BLOCKING_BUZZER_H
 
 #include <Arduino.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/queue.h>
 #include <freertos/task.h>
 
-enum class BuzzerTrigger {
-    LOW_LEVEL,   // 低电平触发（默认）
-    HIGH_LEVEL   // 高电平触发
-};
-
-class SafeBuzzer {
+class NonBlockingBuzzer {
 public:
-    SafeBuzzer(uint8_t pin, BuzzerTrigger trigger = BuzzerTrigger::LOW_LEVEL);
-    ~SafeBuzzer();
+    NonBlockingBuzzer(uint8_t pin);
+    ~NonBlockingBuzzer();
     
     void begin();
     void tone(unsigned int frequency, unsigned long duration = 0);
@@ -30,7 +25,6 @@ private:
     };
     
     uint8_t pin;
-    uint8_t safeState;
     QueueHandle_t queue;
     TaskHandle_t task;
     

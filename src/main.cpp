@@ -8,7 +8,7 @@
 #include <freertos/semphr.h>
 #include <freertos/task.h>
 
-#include "SafeBuzzer.h"
+#include "NonBlockingBuzzer.h"
 
 // =======================
 // === 硬件与引脚配置 ===
@@ -22,7 +22,7 @@
 #define OLED_RESET 33
 SPIClass* hspi = new SPIClass(HSPI);
 Adafruit_SSD1306 display(128, 64, hspi, OLED_DC, OLED_RESET, OLED_CS);
-SafeBuzzer buzzer(BUZZER_PIN);
+NonBlockingBuzzer buzzer(BUZZER_PIN);
 
 // =======================
 // === 数据结构与缓存 ===
