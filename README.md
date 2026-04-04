@@ -1,6 +1,6 @@
 # BadApplePlayer
 
-在 ESP32 上播放 Bad Apple 视频的播放器，支持音视频同步播放。
+基于 FreeRTOS 的 ESP32 播放器，通过控制 OLED 与无源蜂鸣器，实现音视频同步播放。
 
 ## 功能
 
@@ -108,7 +108,6 @@ wrong_world
 
 ## 许可证
 
-Copyright (C) 2026 EnderLiquid
-
-This project is licensed under the GNU General Public License v3.0.
-See the LICENSE file for the full license text.
+Copyright (C) 2026 EnderLiquid  
+This project is licensed under the GNU General Public License v3.0.  
+See the `LICENSE` file for the full license text.
